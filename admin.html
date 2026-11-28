@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Operator Console — The Delphious Files</title>
+  <meta name="theme-color" content="#020805" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23020805'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%233dff96' stroke-width='4'/%3E%3Cpath d='M24 20h8a12 12 0 0 1 0 24h-8z' fill='%233dff96'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .admin-grid { display: grid; grid-template-columns: 1fr 400px; gap: 20px; align-items: start; }
+    .admin-grid > div { display: grid; gap: 20px; }
+    .pcard summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
+    .pcard summary::-webkit-details-marker { display: none; }
+    .pcard summary h3 { margin: 0; font-family: var(--font-display); text-transform: uppercase; letter-spacing: .06em; color: var(--g-hi); font-size: 20px; }
+    .pcard summary .code { font-size: 11px; letter-spacing: .26em; color: var(--g-dim); }
+    .pcard[open] summary { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px dashed var(--line); }
+    .pcard .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+    .pcard hr { border: 0; border-top: 1px dashed var(--line); margin: 18px 0; }
+    .rng { display: grid; grid-template-columns: 1fr 74px; gap: 12px; align-items: center; }
+    .keyrow { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+    .keyrow:last-child { border-bottom: 0; }
+    .newkey { border: 1px solid var(--amber); padding: 14px; margin: 12px 0; background: rgba(255,182,39,.06); }
+    .newkey code { display: block; word-break: break-all; color: var(--g-hi); font-size: 14px; margin: 8px 0; }
+    .login { max-width: 460px; margin: 8vh auto; }
+    .login h2 { font-family: var(--font-display); letter-spacing: .2em; text-transform: uppercase; margin: 0 0 4px; color: var(--g-hi); }
+    @media (max-width: 1000px) { .admin-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="fx fx-glow"></div>
+  <div class="fx fx-grid"></div>
+  <div class="fx fx-rings" aria-hidden="true"></div>
+
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" id="brand"></a>
+      <div class="ticker" aria-hidden="true"><span>OPERATOR CONSOLE // RESTRICTED ACCESS // ALL ACTIVITY IS LOGGED</span></div>
+      <div class="sysclock"><div class="t" id="clock-t">--:--:--</div><div class="d" id="clock-d">----.--.--</div></div>
+    </header>
+
+    <nav class="tabs" aria-label="Console">
+      <a class="tab" href="/" aria-current="false"><span class="n">‹</span>Public terminal</a>
+      <span class="tab" aria-current="page"><span class="n">00</span>Operator</span>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" id="logout" hidden>Log out</button>
+    </nav>
+
+    <!-- Login -->
+    <section id="login-view" hidden>
+      <form class="panel login" id="login-form">
+        <div class="panel-head">Authentication required<span class="rule"></span></div>
+        <h2>Operator access</h2>
+        <p class="muted" style="margin-top:0">Enter the admin password to manage files and the Claude Code connector.</p>
+        <label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" required autofocus /></label>
+        <div class="err" id="login-err"></div>
+        <button class="btn solid" type="submit">Authenticate ›</button>
+      </form>
+    </section>
+
+    <!-- Console -->
+    <section id="console-view" hidden>
+      <div class="admin-grid">
+        <div>
+          <div>
+            <div class="panel-head">Project files<span class="rule"></span><span class="meta" id="pcount"></span></div>
+            <div id="plist" style="display:grid;gap:16px"></div>
+          </div>
+
+          <form class="panel" id="new-project">
+            <div class="panel-head">Open a new file<span class="rule"></span></div>
+            <div class="row">
+              <label class="field"><span>Project name</span><input name="name" required maxlength="160" placeholder="e.g. Project Halcyon" /></label>
+              <label class="field"><span>Codename</span><input name="codename" maxlength="60" placeholder="PROJECT-002" /></label>
+            </div>
+            <div class="row">
+              <label class="field"><span>Status</span><select name="status">
+                <option value="planning">Planning</option><option value="active">Active</option><option value="paused">Paused</option><option value="blocked">Blocked</option><option value="complete">Complete</option>
+              </select></label>
+              <label class="field"><span>Phase</span><input name="phase" maxlength="120" placeholder="Design" /></label>
+              <label class="field"><span>Progress %</span><input name="progress" type="number" min="0" max="100" step="1" value="0" /></label>
+            </div>
+            <label class="field"><span>Briefing</span><textarea name="description" maxlength="2000" placeholder="What is this project?"></textarea></label>
+            <button class="btn solid" type="submit">Create file +</button>
+          </form>
+        </div>
+
+        <div>
+          <div class="panel" id="connector">
+            <div class="panel-head">Claude Code connector<span class="rule"></span></div>
+            <p style="margin-top:0;font-size:13px">Give Claude Code a connector key and it can post progress straight to the public terminal. Each report updates a project's percentage, phase and status and adds an entry to the transmission log.</p>
+            <form id="new-key" style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
+              <label class="field" style="margin:0"><span>Key label</span><input name="label" maxlength="60" value="claude-code" /></label>
+              <button class="btn solid" type="submit">Generate key</button>
+            </form>
+            <div id="newkey-slot"></div>
+            <div class="label" style="margin-top:16px">Active keys</div>
+            <div id="keys"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">Connector setup<span class="rule"></span></div>
+            <p style="margin-top:0;font-size:13px"><b>1.</b> Set two environment variables where you run Claude Code:</p>
+            <div class="copy-wrap"><pre class="code" id="snip-env"></pre></div>
+            <p style="font-size:13px"><b>2.</b> Paste this into your project's <code>CLAUDE.md</code> so Claude Code reports on its own:</p>
+            <div class="copy-wrap"><pre class="code" id="snip-claude" style="white-space:pre-wrap"></pre></div>
+            <p style="font-size:13px"><b>Or send a report by hand:</b></p>
+            <div class="copy-wrap"><pre class="code" id="snip-curl"></pre></div>
+            <p class="muted" style="font-size:12px">Optional helper script (Node 18+, no dependencies): <a href="/connector/delphious.mjs" download>delphious.mjs</a> — <code>node delphious.mjs --project the-complex --progress 40 --message "…"</code></p>
+            <div class="label" style="margin-top:10px">Report fields</div>
+            <pre class="code" style="white-space:pre-wrap">project   slug or name (required). Unknown projects are created.
+message   what changed (required)
+progress  0–100, sets the percentage
+delta     e.g. 5 or -5, nudges the percentage instead
+phase     current phase, e.g. "Backend"
+status    planning | active | blocked | paused | complete
+name      display name when creating a new project</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer"><span>The Delphious Files // Operator console</span><a href="/">Return to terminal</a></footer>
+  </div>
+
+  <div class="fx fx-scan"></div>
+  <div class="fx fx-vignette"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/shared.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>
