@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Edit my progress</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,400..900,0..100,0..1&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <span>Editor · only you can see this</span>
+      <span style="display:flex;gap:14px;align-items:center">
+        <a href="/" target="_blank" rel="noopener">View public page ↗</a>
+        <button class="share hidden" id="logout" type="button">Sign out</button>
+      </span>
+    </header>
+
+    <!-- Sign in -->
+    <section class="login hidden" id="login-view">
+      <form class="card" id="login-form">
+        <h2>Sign in to edit</h2>
+        <p class="muted" id="login-msg">Enter your admin password. Visitors can view your progress without signing in.</p>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required />
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <!-- Editor -->
+    <section class="hidden" id="editor-view">
+      <div class="admin-grid">
+        <form class="card" id="update-form">
+          <h2>Post an update</h2>
+          <label for="u-goal">Goal (optional)</label>
+          <select id="u-goal"></select>
+          <label for="u-note">What did you do?</label>
+          <textarea id="u-note" required placeholder="Finished chapter 3, ran 5k, shipped the login page…"></textarea>
+          <label for="u-delta">Add to goal progress (optional)</label>
+          <input id="u-delta" type="number" step="any" placeholder="e.g. 5" />
+          <button class="btn" type="submit">Post update</button>
+        </form>
+
+        <form class="card" id="profile-form">
+          <h2>Your page</h2>
+          <label for="p-name">Name / title</label>
+          <input id="p-name" maxlength="120" required />
+          <label for="p-headline">Headline</label>
+          <input id="p-headline" maxlength="200" placeholder="Learning to code in 100 days" />
+          <label for="p-bio">About</label>
+          <textarea id="p-bio" maxlength="2000" placeholder="A few words for visitors…"></textarea>
+          <button class="btn" type="submit">Save page</button>
+        </form>
+
+        <div class="card full">
+          <h2>Goals</h2>
+          <div id="goal-list"></div>
+
+          <form id="new-goal" class="goal-edit" style="margin-top:24px;border-top:1.5px solid var(--ink);padding-top:20px">
+            <h2 style="font-size:20px">Add a goal</h2>
+            <div class="row2">
+              <div><label for="g-title">Title</label><input id="g-title" maxlength="160" required placeholder="Read 20 books" /></div>
+              <div><label for="g-unit">Unit</label><input id="g-unit" maxlength="24" value="%" placeholder="books, km, %" /></div>
+            </div>
+            <label for="g-desc">Description</label>
+            <input id="g-desc" maxlength="1000" placeholder="Optional" />
+            <div class="row">
+              <div><label for="g-current">Current</label><input id="g-current" type="number" step="any" value="0" /></div>
+              <div><label for="g-target">Target</label><input id="g-target" type="number" step="any" min="0.0001" value="100" required /></div>
+              <div style="display:flex;align-items:end;padding-bottom:14px"><button class="btn" type="submit" style="width:100%">Add goal</button></div>
+            </div>
+          </form>
+        </div>
+
+        <div class="card full">
+          <h2>Recent updates</h2>
+          <div id="update-list"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/shared.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let state = { profile: {}, goals: [], updates: [] };
+
+    async function api(path, method = "GET", body) {
+      const res = await fetch(path, {
+        method,
+        headers: body ? { "content-type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        credentials: "same-origin",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("Please sign in again."); }
+      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+      return data;
+    }
+
+    function busy(form, on) { form.querySelectorAll("button").forEach((b) => (b.disabled = on)); }
+
+    async function guarded(form, fn, okMsg) {
+      busy(form, true);
+      try { await fn(); if (okMsg) toast(okMsg); await refresh(); }
+      catch (e) { toast(e.message, true); }
+      finally { busy(form, false); }
+    }
+
+    function showLogin(msg) {
+      $("login-view").classList.remove("hidden");
+      $("editor-view").classList.add("hidden");
+      $("logout").classList.add("hidden");
+      if (msg) $("login-msg").textContent = msg;
+      $("password").focus();
+    }
+
+    function showEditor() {
+      $("login-view").classList.add("hidden");
+      $("editor-view").classList.remove("hidden");
+      $("logout").classList.remove("hidden");
+    }
+
+    async function refresh() {
+      state = await api("/api/progress");
+      const p = state.profile;
+      if (document.activeElement?.closest("#profile-form") == null) {
+        $("p-name").value = p.name || "";
+        $("p-headline").value = p.headline || "";
+        $("p-bio").value = p.bio || "";
+      }
+
+      const sel = $("u-goal");
+      const keep = sel.value;
+      sel.innerHTML = `<option value="">— General update —</option>` +
+        state.goals.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("");
+      sel.value = state.goals.some((g) => String(g.id) === keep) ? keep : "";
+
+      $("goal-list").innerHTML = state.goals.length ? state.goals.map((g, i) => `
+        <form class="goal-edit" data-id="${g.id}">
+          <div class="row2">
+            <div><label>Title</label><input name="title" maxlength="160" required value="${esc(g.title)}" /></div>
+            <div><label>Unit</label><input name="unit" maxlength="24" value="${esc(g.unit)}" /></div>
+          </div>
+          <label>Description</label>
+          <input name="description" maxlength="1000" value="${esc(g.description)}" />
+          <div class="row">
+            <div>
+              <label>Current</label>
+              <div class="stepper">
+                <button class="btn ghost" type="button" data-step="-1">−</button>
+                <input name="current" type="number" step="any" value="${g.current}" />
+                <button class="btn ghost" type="button" data-step="1">+</button>
+              </div>
+            </div>
+            <div><label>Target</label><input name="target" type="number" step="any" min="0.0001" required value="${g.target}" /></div>
+            <div><label>Progress</label><div style="padding:10px 0;font-family:var(--display);font-size:24px;font-weight:800">${Math.round(pctOf(g))}%</div></div>
+          </div>
+          <div class="actions">
+            <button class="btn small" type="submit">Save</button>
+            <button class="btn ghost small" type="button" data-move="-1" ${i === 0 ? "disabled" : ""}>↑ Up</button>
+            <button class="btn ghost small" type="button" data-move="1" ${i === state.goals.length - 1 ? "disabled" : ""}>↓ Down</button>
+            <button class="btn danger small" type="button" data-delete>Delete</button>
+          </div>
+        </form>`).join("") : `<div class="empty">No goals yet. Add your first one below.</div>`;
+
+      const byId = Object.fromEntries(state.goals.map((g) => [g.id, g]));
+      $("update-list").innerHTML = state.updates.length ? state.updates.map((u) => `
+        <div class="update-row">
+          <div>
+            <span class="muted">${esc(when(u.createdAt))}${u.goalId && byId[u.goalId] ? " · " + esc(byId[u.goalId].title) : ""}${u.delta ? ` · ${u.delta > 0 ? "+" : ""}${fmt(u.delta)}` : ""}</span><br />
+            ${esc(u.note)}
+          </div>
+          <button class="btn danger small" type="button" data-del-update="${u.id}">Delete</button>
+        </div>`).join("") : `<div class="empty">Nothing posted yet.</div>`;
+    }
+
+    // ----- events -----
+    $("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      busy(e.target, true);
+      try {
+        await api("/api/login", "POST", { password: $("password").value });
+        $("password").value = "";
+        showEditor();
+        await refresh();
+        toast("Signed in");
+      } catch (err) { toast(err.message, true); }
+      finally { busy(e.target, false); }
+    });
+
+    $("logout").addEventListener("click", async () => {
+      await api("/api/logout", "POST").catch(() => {});
+      showLogin("Signed out.");
+    });
+
+    $("profile-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      guarded(e.target, () => api("/api/profile", "PUT", {
+        name: $("p-name").value, headline: $("p-headline").value, bio: $("p-bio").value,
+      }), "Page saved");
+    });
+
+    $("update-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const goalId = $("u-goal").value;
+      const delta = $("u-delta").value;
+      guarded(e.target, async () => {
+        await api("/api/updates", "POST", {
+          note: $("u-note").value,
+          goalId: goalId ? Number(goalId) : undefined,
+          delta: goalId && delta !== "" ? Number(delta) : undefined,
+        });
+        $("u-note").value = ""; $("u-delta").value = "";
+      }, "Update posted — it's live!");
+    });
+
+    $("new-goal").addEventListener("submit", (e) => {
+      e.preventDefault();
+      guarded(e.target, async () => {
+        await api("/api/goals", "POST", {
+          title: $("g-title").value, unit: $("g-unit").value, description: $("g-desc").value,
+          current: $("g-current").value, target: $("g-target").value,
+        });
+        e.target.reset();
+      }, "Goal added");
+    });
+
+    $("goal-list").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const v = (n) => f.elements[n].value;
+      guarded(f, () => api(`/api/goals/${f.dataset.id}`, "PUT", {
+        title: v("title"), unit: v("unit"), description: v("description"), current: v("current"), target: v("target"),
+      }), "Goal saved");
+    });
+
+    $("goal-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const f = btn.closest("form");
+      const id = Number(f.dataset.id);
+
+      if (btn.dataset.step) {
+        const input = f.elements.current;
+        const next = (Number(input.value) || 0) + Number(btn.dataset.step);
+        input.value = next;
+        guarded(f, () => api(`/api/goals/${id}`, "PUT", { current: next }));
+      } else if (btn.dataset.move) {
+        const i = state.goals.findIndex((g) => g.id === id);
+        const j = i + Number(btn.dataset.move);
+        const order = state.goals.map((g) => g.id);
+        [order[i], order[j]] = [order[j], order[i]];
+        guarded(f, () => Promise.all(order.map((gid, idx) => api(`/api/goals/${gid}`, "PUT", { sortOrder: idx }))));
+      } else if ("delete" in btn.dataset) {
+        if (!confirm("Delete this goal? Its updates stay in the log.")) return;
+        guarded(f, () => api(`/api/goals/${id}`, "DELETE"), "Goal deleted");
+      }
+    });
+
+    $("update-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-del-update]");
+      if (!btn || !confirm("Delete this update?")) return;
+      btn.disabled = true;
+      api(`/api/updates/${btn.dataset.delUpdate}`, "DELETE")
+        .then(() => { toast("Update deleted"); return refresh(); })
+        .catch((err) => toast(err.message, true));
+    });
+
+    // ----- boot -----
+    (async () => {
+      try {
+        const s = await api("/api/session");
+        if (!s.configured) return showLogin("The admin password hasn't been set up yet. Add it in the site settings, then redeploy.");
+        if (!s.authed) return showLogin();
+        showEditor();
+        await refresh();
+      } catch (e) { showLogin(e.message); }
+    })();
+  </script>
+</body>
+</html>

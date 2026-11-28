@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Progress</title>
+  <meta name="description" content="Follow along with my progress — updated live." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,400..900,0..100,0..1&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <span class="live"><span class="dot"></span> Live progress · <span id="updated">loading…</span></span>
+      <span style="display:flex;gap:14px;align-items:center">
+        <button class="share" id="share" type="button">Share</button>
+        <a href="/admin" title="Owner sign-in">Edit</a>
+      </span>
+    </header>
+
+    <section class="hero">
+      <div>
+        <h1 id="name">&nbsp;</h1>
+        <p class="headline" id="headline"></p>
+        <p class="bio" id="bio"></p>
+      </div>
+      <div class="overall">
+        <div class="big" id="overall">0<sup>%</sup></div>
+        <div class="label">Overall progress</div>
+        <div class="stats">
+          <div><b id="stat-goals">0</b>goals</div>
+          <div><b id="stat-done">0</b>completed</div>
+          <div><b id="stat-updates">0</b>updates</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-title"><h2>Goals</h2><span>What I'm working toward</span></div>
+    <div class="goals" id="goals"></div>
+
+    <div class="section-title"><h2>Log</h2><span>Latest updates first</span></div>
+    <ol class="timeline" id="timeline"></ol>
+
+    <footer>
+      <span>Refreshes automatically every 20 seconds</span>
+      <span id="footer-name"></span>
+    </footer>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/shared.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let lastSig = "";
+
+    function render(data) {
+      const sig = JSON.stringify(data);
+      if (sig === lastSig) return;
+      lastSig = sig;
+
+      const { profile: p, goals, updates } = data;
+      $("name").textContent = p.name || "My Progress";
+      $("headline").textContent = p.headline || "";
+      $("bio").textContent = p.bio || "";
+      $("footer-name").textContent = p.name || "";
+      document.title = `${p.name || "My Progress"} — Progress`;
+
+      const pcts = goals.map(pctOf);
+      const overall = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 0;
+      $("overall").innerHTML = `${overall}<sup>%</sup>`;
+      $("stat-goals").textContent = goals.length;
+      $("stat-done").textContent = pcts.filter((x) => x >= 100).length;
+      $("stat-updates").textContent = updates.length;
+
+      const byId = Object.fromEntries(goals.map((g) => [g.id, g]));
+
+      $("goals").innerHTML = goals.length
+        ? goals.map((g) => {
+            const pct = pctOf(g);
+            const done = pct >= 100;
+            return `<article class="goal ${done ? "done" : ""}">
+              ${done ? '<span class="badge">Done</span>' : ""}
+              <h3>${esc(g.title)}</h3>
+              ${g.description ? `<p>${esc(g.description)}</p>` : "<p></p>"}
+              <div class="nums">
+                <span class="pct">${Math.round(pct)}%</span>
+                <span>${fmt(g.current)} / ${fmt(g.target)} ${esc(g.unit)}</span>
+              </div>
+              <div class="bar"><i data-w="${Math.min(pct, 100)}"></i></div>
+            </article>`;
+          }).join("")
+        : `<div class="empty">No goals yet — check back soon.</div>`;
+
+      requestAnimationFrame(() =>
+        document.querySelectorAll(".bar > i").forEach((el) => (el.style.width = el.dataset.w + "%"))
+      );
+
+      $("timeline").innerHTML = updates.length
+        ? updates.map((u) => {
+            const g = u.goalId ? byId[u.goalId] : null;
+            const delta = u.delta ? `<span class="chip ${u.delta > 0 ? "plus" : ""}">${u.delta > 0 ? "+" : ""}${fmt(u.delta)} ${g ? esc(g.unit) : ""}</span>` : "";
+            return `<li>
+              <time datetime="${esc(u.createdAt)}">${esc(when(u.createdAt))}</time>
+              ${g ? `<span class="chip">${esc(g.title)}</span>` : ""}${delta}
+              <p class="note">${esc(u.note)}</p>
+            </li>`;
+          }).join("")
+        : `<div class="empty">No updates posted yet.</div>`;
+    }
+
+    async function load() {
+      try {
+        const res = await fetch("/api/progress", { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        render(await res.json());
+        $("updated").textContent = "updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      } catch {
+        $("updated").textContent = "offline — retrying";
+      }
+    }
+
+    load();
+    setInterval(() => { if (!document.hidden) load(); }, 20000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+
+    $("share").addEventListener("click", async () => {
+      const url = location.origin + "/";
+      if (navigator.share) {
+        try { await navigator.share({ title: document.title, url }); } catch {}
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast("Link copied — send it to anyone!");
+      }
+    });
+  </script>
+</body>
+</html>
